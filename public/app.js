@@ -514,6 +514,150 @@ function applyManualUniform(mm) {
   recomputeAndRender();
 }
 
+function float32ToBase64(float32Arr) {
+  const bytes = new Uint8Array(
+    float32Arr.buffer,
+    float32Arr.byteOffset,
+    float32Arr.byteLength
+  );
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToFloat32(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Float32Array(bytes.buffer);
+}
+
+function formatShortDate(iso) {
+  try {
+    return new Date(iso).toLocaleString("id-ID", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso || "-";
+  }
+}
+
+async function loadGeoTiffHistory() {
+  const listEl = document.getElementById("geotiffHistoryList");
+  if (!listEl) return;
+  listEl.innerHTML = '<div class="hint">Memuat riwayat dari database...</div>';
+
+  try {
+    const resp = await fetch("/api/geotiff");
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      listEl.innerHTML = `<div class="hint">${data.error || "Database belum tersedia."}</div>`;
+      return;
+    }
+
+    if (!data.items || !data.items.length) {
+      listEl.innerHTML = '<div class="hint">Belum ada file .tif tersimpan di database.</div>';
+      return;
+    }
+
+    listEl.innerHTML = "";
+    for (const item of data.items) {
+      const row = document.createElement("div");
+      row.className = "geotiff-item";
+
+      const info = document.createElement("div");
+      info.className = "geotiff-item-info";
+
+      const name = document.createElement("div");
+      name.className = "geotiff-item-name";
+      name.title = item.filename;
+      name.textContent = item.filename;
+
+      const meta = document.createElement("div");
+      meta.className = "geotiff-item-meta";
+      const avgText = item.avgMm !== null ? `${Math.round(item.avgMm)} mm` : "-";
+      meta.textContent = `${item.tiffWidth}×${item.tiffHeight} · Avg ${avgText} · ${formatShortDate(item.createdAt)}`;
+
+      info.appendChild(name);
+      info.appendChild(meta);
+
+      const actions = document.createElement("div");
+      actions.className = "geotiff-item-actions";
+
+      const btnLoad = document.createElement("button");
+      btnLoad.type = "button";
+      btnLoad.className = "btn-mini";
+      btnLoad.textContent = "Muat";
+      btnLoad.addEventListener("click", () => loadSavedGeoTiff(item.id));
+
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "btn-mini danger";
+      btnDel.textContent = "Hapus";
+      btnDel.addEventListener("click", () => deleteSavedGeoTiff(item.id, item.filename));
+
+      actions.appendChild(btnLoad);
+      actions.appendChild(btnDel);
+
+      row.appendChild(info);
+      row.appendChild(actions);
+      listEl.appendChild(row);
+    }
+  } catch (err) {
+    listEl.innerHTML = `<div class="hint">Gagal memuat riwayat: ${err.message}</div>`;
+  }
+}
+
+async function loadSavedGeoTiff(id) {
+  const statusEl = document.getElementById("geotiffStatus");
+  statusEl.textContent = "Mengambil raster GeoTIFF dari database...";
+  try {
+    const resp = await fetch(`/api/geotiff?id=${encodeURIComponent(id)}`);
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || "Gagal mengambil data GeoTIFF.");
+    }
+
+    const decoded = base64ToFloat32(data.item.rasterBase64);
+    if (decoded.length !== state.activeRain.length) {
+      throw new Error(
+        `Ukuran raster (${decoded.length}) tidak cocok dengan grid aktif (${state.activeRain.length}).`
+      );
+    }
+
+    state.activeRain.set(decoded);
+    recomputeAndRender();
+    statusEl.textContent = `Dimuat dari DB: ${data.item.filename} (${data.item.tiffWidth}×${data.item.tiffHeight} px).`;
+  } catch (err) {
+    statusEl.textContent = `Gagal memuat dari DB: ${err.message}`;
+  }
+}
+
+async function deleteSavedGeoTiff(id, filename) {
+  const statusEl = document.getElementById("geotiffStatus");
+  try {
+    const resp = await fetch(`/api/geotiff?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || "Gagal menghapus data.");
+    }
+    statusEl.textContent = `Terhapus dari DB: ${filename}`;
+    loadGeoTiffHistory();
+  } catch (err) {
+    statusEl.textContent = `Gagal menghapus: ${err.message}`;
+  }
+}
+
 async function handleGeoTiffUpload(file) {
   const statusEl = document.getElementById("geotiffStatus");
   statusEl.textContent = "Membaca file GeoTIFF...";
@@ -534,6 +678,11 @@ async function handleGeoTiffUpload(file) {
 
     // Check if bbox looks like EPSG:4326 (lon ~ 103..105, lat ~ -6..-4)
     const isLatLon = bbox[0] > 90 && bbox[0] < 150 && bbox[1] > -15 && bbox[1] < 10;
+
+    let minMm = Infinity;
+    let maxMm = -Infinity;
+    let sumMm = 0;
+    let validPixels = 0;
 
     for (let r = 0; r < height; r++) {
       const lat = north - (r + 0.5) * dy;
@@ -557,13 +706,46 @@ async function handleGeoTiffUpload(file) {
           const val = band[ty * tWidth + tx];
           if (val > 0 && Number.isFinite(val)) {
             state.activeRain[idx] = val;
+            if (val < minMm) minMm = val;
+            if (val > maxMm) maxMm = val;
+            sumMm += val;
+            validPixels++;
           }
         }
       }
     }
 
     recomputeAndRender();
-    statusEl.textContent = `Berhasil memuat ${file.name} (${tWidth}×${tHeight} px).`;
+    statusEl.textContent = `Berhasil memuat ${file.name} (${tWidth}×${tHeight} px). Menyimpan ke database...`;
+
+    const resp = await fetch("/api/geotiff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filename: file.name,
+        fileSize: file.size,
+        tiffWidth: tWidth,
+        tiffHeight: tHeight,
+        gridWidth: width,
+        gridHeight: height,
+        bbox,
+        isLatLon,
+        minMm: validPixels ? minMm : null,
+        maxMm: validPixels ? maxMm : null,
+        avgMm: validPixels ? sumMm / validPixels : null,
+        validPixels,
+        rasterBase64: float32ToBase64(state.activeRain),
+      }),
+    });
+
+    const saved = await resp.json();
+    if (!resp.ok || !saved.ok) {
+      statusEl.textContent = `Dimuat di browser (${tWidth}×${tHeight} px), tetapi gagal simpan ke DB: ${saved.error || resp.status}`;
+      return;
+    }
+
+    statusEl.textContent = `Tersimpan ke DB: ${file.name} (${tWidth}×${tHeight} px, ID #${saved.item.id}).`;
+    loadGeoTiffHistory();
   } catch (err) {
     statusEl.textContent = `Gagal membaca GeoTIFF: ${err.message}`;
   }
@@ -641,6 +823,8 @@ function bindEvents() {
         applyManualOffset(Number(document.getElementById("sliderOffset").value));
       } else if (state.simType === "uniform") {
         applyManualUniform(Number(document.getElementById("sliderUniform").value));
+      } else if (state.simType === "geotiff") {
+        loadGeoTiffHistory();
       }
     });
   });
@@ -673,12 +857,13 @@ function bindEvents() {
     });
   });
 
-  // GeoTIFF upload
+  // GeoTIFF upload & history
   document.getElementById("fileGeotiff").addEventListener("change", (e) => {
     if (e.target.files && e.target.files[0]) {
       handleGeoTiffUpload(e.target.files[0]);
     }
   });
+  document.getElementById("btnRefreshGeotiff").addEventListener("click", loadGeoTiffHistory);
 
   // Realtime controls
   document.getElementById("btnFetchRealtime").addEventListener("click", () => {

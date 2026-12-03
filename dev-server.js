@@ -3,6 +3,27 @@ const fs = require("fs");
 const path = require("path");
 const url = require("url");
 const rainfallHandler = require("./api/rainfall");
+const geotiffHandler = require("./api/geotiff");
+
+// Load .env / .env.local for local development if present
+for (const envFile of [".env.local", ".env"]) {
+  const envPath = path.join(__dirname, envFile);
+  if (fs.existsSync(envPath)) {
+    const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eqIdx = trimmed.indexOf("=");
+      if (eqIdx > 0) {
+        const key = trimmed.slice(0, eqIdx).trim();
+        const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, "");
+        if (!(key in process.env)) {
+          process.env[key] = val;
+        }
+      }
+    }
+  }
+}
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -36,6 +57,10 @@ const server = http.createServer(async (req, res) => {
 
   if (parsed.pathname === "/api/rainfall") {
     return rainfallHandler(req, wrapRes(res));
+  }
+
+  if (parsed.pathname === "/api/geotiff") {
+    return geotiffHandler(req, wrapRes(res));
   }
 
   let relPath = parsed.pathname === "/" ? "/index.html" : parsed.pathname;

@@ -100,10 +100,19 @@
           <div class="sim-sub hidden" id="sim-geotiff">
             <p class="hint">
               Unggah file GeoTIFF curah hujan tahunan (<code>EPSG:4326</code>, mm/tahun)
-              untuk dihitung ulang langsung di browser.
+              untuk dihitung ulang &amp; disimpan ke database PostgreSQL.
             </p>
             <input type="file" id="fileGeotiff" accept=".tif,.tiff" class="file-input" />
             <div class="hint" id="geotiffStatus"></div>
+            <div class="geotiff-history">
+              <div class="geotiff-history-header">
+                <span>Riwayat Tersimpan (DB)</span>
+                <button type="button" id="btnRefreshGeotiff" class="btn-mini">Muat Ulang</button>
+              </div>
+              <div id="geotiffHistoryList" class="geotiff-list">
+                <div class="hint">Klik "Muat Ulang" atau buka tab ini untuk melihat daftar.</div>
+              </div>
+            </div>
           </div>
         </div>
       </section>

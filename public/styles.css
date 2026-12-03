@@ -404,3 +404,83 @@ input[type="range"] {
     display: block;
   }
 }
+
+.geotiff-history {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.geotiff-history-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  margin-bottom: 6px;
+}
+
+.btn-mini {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: #cbd5e1;
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.btn-mini:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.btn-mini.danger:hover {
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+
+.geotiff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.geotiff-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.geotiff-item-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.geotiff-item-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.geotiff-item-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.geotiff-item-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
